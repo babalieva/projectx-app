@@ -1,0 +1,48 @@
+name: PR check
+
+on:
+  pull_request:
+    branches: [main]
+    paths-ignore:
+      - "charts/investment-app/values-*.yaml" # promotion PRs only change an image tag
+
+# No AWS role and no write access: an unreviewed PR can test, not change anything
+permissions:
+  contents: read
+
+jobs:
+  test-and-build:
+    runs-on: ubuntu-latest
+    services:
+      postgres: # throwaway database for the tests
+        image: postgres:17.6-alpine
+        env:
+          POSTGRES_DB: projectx_opening_test
+          POSTGRES_USER: opening
+          POSTGRES_PASSWORD: local-ci-only
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U opening -d projectx_opening_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run tests
+        env:
+          TEST_DB_HOST: 127.0.0.1
+          TEST_DB_PORT: "5432"
+          TEST_DB_NAME: projectx_opening_test
+          TEST_DB_USER: opening
+          TEST_DB_PASSWORD: local-ci-only
+        run: |
+          pip install -r candidate/requirements.txt
+          python -m unittest discover -s tests -v
+
+      - name: Check that the image builds (not pushed)
+        run: docker build -t investment-app:pr-${{ github.event.pull_request.number }} candidate/
