@@ -1,0 +1,20 @@
+{{ .Release.Name }} {{ .Chart.AppVersion }} deployed to namespace {{ .Release.Namespace }}.
+
+Prerequisite: a Secret named "{{ default (printf "%s-secret" .Release.Name) .Values.secret.existingSecret }}" with keys DB_PASSWORD and FINNHUB_KEY
+must already exist in this namespace, otherwise pods will stay in CreateContainerConfigError.
+
+{{- if .Values.httpRoute.enabled }}
+
+HTTPRoute {{ .Release.Name }} attached to your Gateway.{{ with .Values.httpRoute.hostnames }} Hostnames: {{ join ", " . }}{{ end }}
+Check that it was accepted:
+  kubectl get httproute {{ .Release.Name }} -n {{ .Release.Namespace }} -o jsonpath='{.status.parents[*].conditions}'
+{{- else if contains "LoadBalancer" .Values.service.type }}
+
+Get the external address (may take a minute):
+  kubectl get svc {{ .Release.Name }} -n {{ .Release.Namespace }} -w
+{{- else }}
+
+Reach the app locally:
+  kubectl port-forward svc/{{ .Release.Name }} 8080:{{ .Values.service.port }} -n {{ .Release.Namespace }}
+  open http://localhost:8080
+{{- end }}

@@ -1,0 +1,28 @@
+# Development overrides.
+replicaCount: 2
+service:
+  type: ClusterIP
+# Dev runs on EKS projectx-dev (us-east-1, account 897021975553).
+# DB_HOST is set after the Dev database exists (PX-116 step 2).
+config:
+  TICKER: "AAPL"
+  DB_HOST: "set-after-dev-database-exists"
+  DB_PORT: "5432"
+  DB_NAME: "projectx_opening_demo"
+  DB_USER: "projectx_opening"
+  PGSSLMODE: "require"
+# No Karpenter on the Dev cluster: don't pin pods to the "general" NodePool.
+nodeSelector:
+  karpenter.sh/nodepool: null # null removes the default key (an empty map would be merged)
+# Gateway API isn't installed on the Dev cluster yet; keep the route config for later.
+httpRoute:
+  enabled: false
+  parentRefs:
+    - name: projectx-public
+      namespace: kube-system
+  hostnames:
+    - app.example.com
+image:
+  repository: 897021975553.dkr.ecr.us-east-1.amazonaws.com/investment-app
+  tag: "" # the release workflow writes the commit SHA here
+  pullPolicy: IfNotPresent

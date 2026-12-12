@@ -1,0 +1,77 @@
+name: Build, test and push to dev ECR
+
+on:
+  push:
+    branches: ["feature/*"]
+
+permissions:
+  contents: write # lets step 7 push the new image tag back to the repo
+  id-token: write # lets AWS trust this run (no stored keys)
+
+env:
+  AWS_REGION: us-east-1
+  ECR_REPO: investment-app
+  IMAGE_TAG: ${{ github.sha }}
+
+jobs:
+  build-test-push:
+    runs-on: ubuntu-latest
+    services:
+      postgres: # throwaway database for the tests
+        image: postgres:17.6-alpine
+        env:
+          POSTGRES_DB: projectx_opening_test
+          POSTGRES_USER: opening
+          POSTGRES_PASSWORD: local-ci-only
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U opening -d projectx_opening_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build image
+        run: docker build -t $ECR_REPO:$IMAGE_TAG candidate/
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run tests
+        run: |
+          pip install -r candidate/requirements.txt
+          python -m unittest discover -s tests -v
+        env:
+          TEST_DB_HOST: 127.0.0.1
+          TEST_DB_PORT: "5432"
+          TEST_DB_NAME: projectx_opening_test
+          TEST_DB_USER: opening
+          TEST_DB_PASSWORD: local-ci-only
+
+      - name: Log in to AWS
+        uses: aws-actions/configure-aws-credentials@v6.3.0
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Log in to ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Push image
+        run: |
+          REMOTE=${{ steps.ecr.outputs.registry }}/$ECR_REPO:$IMAGE_TAG
+          docker tag $ECR_REPO:$IMAGE_TAG $REMOTE
+          docker push $REMOTE
+
+      # So ArgoCD sees the new image: record the tag in the chart values and push.
+      # (Pushes made with the built-in token don't start another workflow run.)
+      - name: Update image tag in Helm values
+        run: |
+          yq -i '.image.tag = strenv(IMAGE_TAG)' charts/investment-app/values-dev.yaml
+          git diff --quiet && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "chore: deploy image $IMAGE_TAG to dev"
+          git pull --rebase
+          git push

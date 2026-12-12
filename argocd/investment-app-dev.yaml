@@ -1,0 +1,28 @@
+# Argo CD Application for the Dev environment.
+# Apply once:  kubectl apply -n argocd -f argocd/investment-app-dev.yaml
+# After that, Argo CD deploys whatever is committed to main
+# (CI writes the new image tag into values-dev.yaml on every push).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: investment-app-dev
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/babalieva/projectx-app.git
+    targetRevision: main
+    path: charts/investment-app
+    helm:
+      releaseName: investment-app # must match the existing release so resources are updated in place
+      valueFiles:
+        - values-dev.yaml
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: main-product-line
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

@@ -1,0 +1,11 @@
+# Patterns to ignore when building packages.
+.DS_Store
+.git/
+.gitignore
+.idea/
+.vscode/
+*.swp
+*.bak
+*.tmp
+# Per-environment overrides are deployment inputs, not part of the packaged chart.
+values-*.yaml

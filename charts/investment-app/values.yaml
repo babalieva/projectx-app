@@ -1,0 +1,117 @@
+# Default values for investment-app.
+# Per-environment overrides live in values-<env>.yaml next to this file:
+#   helm upgrade --install investment-app . -n <ns> -f values-<env>.yaml
+
+# -- Number of pods. Ignored when `autoscaling.enabled` is true.
+replicaCount: 2
+
+# -- Secrets for pulling from a private registry (EKS nodes normally use the node IAM role for ECR, so this is usually empty).
+imagePullSecrets: []
+
+# -- Resources are named after the Helm release (`helm install <release> …`).
+serviceAccount:
+  create: true
+  annotations: {}
+  # -- The app never calls the Kubernetes API, so don't mount a token.
+  automountServiceAccountToken: false
+
+# -- Non-secret application configuration. Rendered into a ConfigMap and loaded
+# as environment variables. TICKER, DB_HOST, DB_PORT, DB_NAME and DB_USER are
+# required by the app; PGSSLMODE is optional.
+config:
+  TICKER: "AAPL"
+  DB_HOST: "set-per-environment"
+  DB_PORT: "5432"
+  DB_NAME: "projectx_opening_demo"
+  DB_USER: "projectx_opening"
+  # RDS: encrypt the DB connection.
+  PGSSLMODE: "require"
+
+# -- Credentials are NEVER stored in this chart or its values files.
+# The chart only references a Secret that must already exist in the namespace
+# with the keys DB_PASSWORD and FINNHUB_KEY (see README for how to create it).
+secret:
+  # -- Name of the pre-existing Secret. Defaults to `<release>-secret`.
+  existingSecret: ""
+
+service:
+  # -- ClusterIP | NodePort | LoadBalancer
+  type: ClusterIP
+  port: 80
+  annotations: {}
+
+# -- Gateway API HTTPRoute. The Gateway itself is managed outside this chart.
+httpRoute:
+  enabled: false
+  annotations: {}
+  # -- Gateway(s) to attach to. Required when enabled, e.g.
+  #   - name: <gateway-name>
+  #     namespace: <gateway-namespace>
+  #     sectionName: <listener-name>   # optional
+  parentRefs: []
+  # -- Hostnames to match, e.g. ["investment-app.example.com"]. Empty matches all hostnames the listener accepts.
+  hostnames: []
+  pathPrefix: /
+
+containerPort: 8080
+
+# -- Kept identical to the Class 8 deployment: liveness hits /health (no DB),
+# readiness hits / (queries the DB), so a pod with a broken DB connection is
+# pulled out of rotation but not restarted in a loop.
+livenessProbe:
+  httpGet:
+    path: /health
+    port: http
+  initialDelaySeconds: 3
+  periodSeconds: 3
+
+readinessProbe:
+  httpGet:
+    path: /
+    port: http
+  initialDelaySeconds: 3
+  periodSeconds: 3
+
+resources:
+  limits:
+    cpu: "500m"
+    memory: "100Mi"
+  requests:
+    cpu: "500m"
+    memory: "50Mi"
+
+# -- Pod-level security context. UID/GID 999 is the `investment-app` user baked into the image.
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 999
+  runAsGroup: 999
+  seccompProfile:
+    type: RuntimeDefault
+
+# -- Container-level security context. A writable emptyDir is mounted at /tmp for gunicorn.
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: ["ALL"]
+
+podAnnotations: {}
+podLabels: {}
+
+# -- Schedule onto the Karpenter "general" NodePool.
+nodeSelector:
+  karpenter.sh/nodepool: general
+tolerations: []
+
+# -- Prefer spreading replicas across nodes (soft rule: never blocks scheduling).
+podAntiAffinity:
+  enabled: true
+
+autoscaling:
+  enabled: false
+  minReplicas: 2
+  maxReplicas: 10
+  targetCPUUtilizationPercentage: 70
+
+# -- Seconds to wait for in-flight requests before SIGKILL.
+terminationGracePeriodSeconds: 30

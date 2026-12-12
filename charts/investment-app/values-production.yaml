@@ -1,0 +1,3 @@
+# Production overrides.
+# TODO: point config.DB_HOST / DB_NAME at the production database (defaults target the dev RDS instance).
+replicaCount: 60
