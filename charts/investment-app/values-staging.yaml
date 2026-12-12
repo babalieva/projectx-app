@@ -1,3 +1,10 @@
-# Staging overrides.
-# TODO: point config.DB_HOST / DB_NAME at the staging database (defaults target the dev RDS instance).
-replicaCount: 3
+# Staging overrides. Account 626777121943, EKS projectx-staging (us-east-1).
+replicaCount: 2
+config:
+  DB_HOST: "set-after-staging-database-exists" # PX-116 step 2 output
+# No Karpenter on this cluster: don't pin pods to the "general" NodePool.
+nodeSelector:
+  karpenter.sh/nodepool: null
+image:
+  repository: 897021975553.dkr.ecr.us-east-1.amazonaws.com/investment-app # shared ECR in Dev
+  tag: "" # the promotion job writes the same tag Dev runs
