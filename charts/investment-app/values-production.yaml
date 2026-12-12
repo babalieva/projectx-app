@@ -1,3 +1,10 @@
-# Production overrides.
-# TODO: point config.DB_HOST / DB_NAME at the production database (defaults target the dev RDS instance).
-replicaCount: 60
+# Production overrides. Account 793806954363, EKS projectx-prod (us-east-1).
+replicaCount: 2 # the class default was 60: far more than two t3.medium nodes can run
+config:
+  DB_HOST: "set-after-prod-database-exists" # PX-116 step 2 output
+# No Karpenter on this cluster: don't pin pods to the "general" NodePool.
+nodeSelector:
+  karpenter.sh/nodepool: null
+image:
+  repository: 897021975553.dkr.ecr.us-east-1.amazonaws.com/investment-app # shared ECR in Dev
+  tag: "" # changed only by a reviewed PR

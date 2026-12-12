@@ -1,0 +1,95 @@
+name: Promote
+
+# After each successful release: check Dev, move the SAME image to Staging,
+# then check Staging and open a Production PR that a person must merge.
+on:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+  workflow_dispatch: # manual retry for a tag Dev already runs
+    inputs:
+      tag:
+        description: Image tag (full commit SHA) to promote
+        required: true
+
+# One promotion at a time
+concurrency:
+  group: promote
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ github.event.workflow_run.head_sha || inputs.tag }}
+
+jobs:
+  # Job 1: look at Dev, then write the same tag to values-staging.yaml
+  staging:
+    name: Check Dev, promote to Staging
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    environment: dev # the robot's Dev badge: px115-app-delivery-dev (read-only in the cluster)
+    permissions:
+      contents: write # push the new tag to values-staging.yaml
+      id-token: write # OIDC -> AWS
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+
+      - uses: aws-actions/configure-aws-credentials@v6.3.0
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: us-east-1
+
+      - name: Check Dev (right image, pods ready, trades shown)
+        run: bash .github/scripts/check-environment.sh projectx-dev "$TAG"
+
+      - name: Promote the same image to Staging (Argo CD deploys it)
+        run: |
+          yq -i '.image.tag = strenv(TAG)' charts/investment-app/values-staging.yaml
+          if git diff --quiet; then echo "Staging already has $TAG"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "promote: ${TAG:0:7} to staging"
+          git pull --rebase
+          git push
+          echo "Promoted \`${TAG:0:7}\` to Staging" >> "$GITHUB_STEP_SUMMARY"
+
+  # Job 2: look at Staging, then open a PR for values-production.yaml
+  production-pr:
+    name: Check Staging, open the Production PR
+    needs: staging
+    runs-on: ubuntu-latest
+    environment: staging # the robot's Staging badge: px115-app-delivery-staging
+    permissions:
+      contents: write # push the PR branch
+      pull-requests: write # open the PR
+      id-token: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main # includes the Staging tag that job 1 just pushed
+
+      - uses: aws-actions/configure-aws-credentials@v6.3.0
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: us-east-1
+
+      - name: Check Staging (right image, pods ready, trades shown)
+        run: bash .github/scripts/check-environment.sh projectx-staging "$TAG"
+
+      - name: Open the Production PR (only a person can merge it)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          branch="promote/production-${TAG:0:7}"
+          git switch -c "$branch"
+          yq -i '.image.tag = strenv(TAG)' charts/investment-app/values-production.yaml
+          if git diff --quiet; then echo "Production already has $TAG"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "promote: ${TAG:0:7} to production"
+          git push origin "$branch"
+          gh pr create --base main --head "$branch" \
+            --title "Promote ${TAG:0:7} to Production" \
+            --body "Dev and Staging both run \`${TAG}\`, their pods are ready and they show trades. Merging this PR changes only the image tag in \`values-production.yaml\`; Argo CD then rolls it out to Production."
+          echo "Opened the Production PR for \`${TAG:0:7}\`" >> "$GITHUB_STEP_SUMMARY"

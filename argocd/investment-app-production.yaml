@@ -1,0 +1,28 @@
+# Argo CD Application for the Production environment.
+# Apply once:  kubectl apply -n argocd -f argocd/investment-app-production.yaml
+# After that, Argo CD deploys whatever is committed to main
+# (Only a reviewed PR changes the tag in values-production.yaml.)
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: investment-app-production
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/babalieva/projectx-app.git
+    targetRevision: main
+    path: charts/investment-app
+    helm:
+      releaseName: investment-app # must match the existing release so resources are updated in place
+      valueFiles:
+        - values-production.yaml
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: main-product-line
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
