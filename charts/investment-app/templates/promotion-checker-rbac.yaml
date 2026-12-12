@@ -13,7 +13,7 @@ rules:
   # "Is the expected image running?"
   - apiGroups: ["apps"]
     resources: ["deployments"]
-    verbs: ["get", "list"]
+    verbs: ["get", "list", "watch"] # watch: "kubectl rollout status" waits for the rollout
   - apiGroups: [""]
     resources: ["pods"]
     verbs: ["get", "list"]
