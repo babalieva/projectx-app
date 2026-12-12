@@ -1,0 +1,40 @@
+# PX-116: what the promotion robot may do in this namespace. Look only.
+# The robot is the app delivery role (PX-115). Its EKS access entry puts it in the
+# Kubernetes group "promotion-checkers"; this Role is the group's only permission.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ .Release.Name }}-promotion-checker
+  labels:
+    app.kubernetes.io/name: {{ .Chart.Name }}
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+rules:
+  # "Is the expected image running?"
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get", "list", "watch"] # watch: "kubectl rollout status" waits for the rollout
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list"]
+  # "Does the app show trades?" (read the page through the API server)
+  - apiGroups: [""]
+    resources: ["services/proxy"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ .Release.Name }}-promotion-checker
+  labels:
+    app.kubernetes.io/name: {{ .Chart.Name }}
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ .Release.Name }}-promotion-checker
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: promotion-checkers
