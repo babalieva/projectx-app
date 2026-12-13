@@ -24,5 +24,5 @@ httpRoute:
     - app.example.com
 image:
   repository: 897021975553.dkr.ecr.us-east-1.amazonaws.com/investment-app
-  tag: "77863724120dafa295fea9803c5135a25744fd0d" # the release workflow writes the commit SHA here
+  tag: "d1f70329d25ed35807da2d2b8017517b578145f3" # the release workflow writes the commit SHA here
   pullPolicy: IfNotPresent
