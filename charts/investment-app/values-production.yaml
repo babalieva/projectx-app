@@ -1,7 +1,7 @@
 # Production overrides. Account 793806954363, EKS projectx-prod (us-east-1).
 replicaCount: 2 # the class default was 60: far more than two t3.medium nodes can run
 config:
-  DB_HOST: "set-after-prod-database-exists" # PX-116 step 2 output
+  DB_HOST: "projectx-prod-database.cubo08igqgzy.us-east-1.rds.amazonaws.com" # PX-116 step 2 output
 # No Karpenter on this cluster: don't pin pods to the "general" NodePool.
 nodeSelector:
   karpenter.sh/nodepool: null
