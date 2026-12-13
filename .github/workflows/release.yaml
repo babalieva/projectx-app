@@ -1,0 +1,96 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "charts/investment-app/values-*.yaml" # promotion commits don't build a new image
+  workflow_dispatch:
+
+# One release at a time, so two merges can't race on values-dev.yaml
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: us-east-1
+  IMAGE_REPO: 897021975553.dkr.ecr.us-east-1.amazonaws.com/investment-app
+  IMAGE_TAG: ${{ github.sha }}
+
+jobs:
+  # 1. Test the merged code again
+  test:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: postgres:17.6-alpine
+        env:
+          POSTGRES_DB: projectx_opening_test
+          POSTGRES_USER: opening
+          POSTGRES_PASSWORD: local-ci-only
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U opening -d projectx_opening_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run tests
+        env:
+          TEST_DB_HOST: 127.0.0.1
+          TEST_DB_PORT: "5432"
+          TEST_DB_NAME: projectx_opening_test
+          TEST_DB_USER: opening
+          TEST_DB_PASSWORD: local-ci-only
+        run: |
+          pip install -r candidate/requirements.txt
+          python -m unittest discover -s tests -v
+
+  # 2. Build once, push to the shared ECR, tell Argo CD (via Git) to deploy it to Dev
+  release:
+    needs: test
+    runs-on: ubuntu-latest
+    environment: dev # puts environment:dev in the OIDC token -> px115-app-delivery-dev
+    permissions:
+      contents: write # the bot pushes the new tag to values-dev.yaml
+      id-token: write # lets the job ask GitHub for an OIDC token
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ssh-key: ${{ secrets.BOT_DEPLOY_KEY }} # the bot's key: the only way past the main ruleset
+
+      - uses: aws-actions/configure-aws-credentials@v6.3.0
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Log in to ECR
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build and push the release image (once)
+        run: |
+          docker build -t "$IMAGE_REPO:$IMAGE_TAG" candidate/
+          docker push "$IMAGE_REPO:$IMAGE_TAG"
+
+      - name: Record the image digest
+        run: |
+          digest=$(aws ecr describe-images --repository-name investment-app \
+            --image-ids imageTag="$IMAGE_TAG" --query 'imageDetails[0].imageDigest' --output text)
+          echo "Released \`$IMAGE_REPO:$IMAGE_TAG\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "Digest: \`$digest\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Write the new tag to values-dev.yaml (Argo CD deploys it)
+        run: |
+          yq -i '.image.tag = strenv(IMAGE_TAG)' charts/investment-app/values-dev.yaml
+          git diff --quiet && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "release: deploy ${IMAGE_TAG:0:7} to dev"
+          git pull --rebase
+          git push

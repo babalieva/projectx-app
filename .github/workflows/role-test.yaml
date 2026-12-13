@@ -1,0 +1,78 @@
+name: PX-115 role test
+
+# Proves the app delivery role in one environment does what it should, and no more.
+# Run it by hand after the real run: once per environment.
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Which environment's app role to test
+        type: choice
+        options: [dev, staging, production]
+        default: dev
+
+permissions:
+  contents: read
+  id-token: write # lets the job ask GitHub for an OIDC token
+
+jobs:
+  test:
+    name: Test the ${{ inputs.environment }} app role
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }} # puts environment:<name> in the token's sub
+    env:
+      ENV: ${{ inputs.environment }}
+      AWS_ROLE_ARN: ${{ vars.AWS_ROLE_ARN }}
+    steps:
+      # Negative test 1: this repo must NOT become the Terraform role
+      - name: Work out this account's Terraform role
+        id: tf
+        run: echo "arn=${AWS_ROLE_ARN/px115-app-delivery-/px114-terraform-}" >> "$GITHUB_OUTPUT"
+
+      - name: Try to become the Terraform role (must fail)
+        id: tf_try
+        continue-on-error: true
+        uses: aws-actions/configure-aws-credentials@v6.3.0
+        with:
+          role-to-assume: ${{ steps.tf.outputs.arn }}
+          aws-region: us-east-1
+
+      - name: Check that it failed
+        env:
+          OUTCOME: ${{ steps.tf_try.outcome }}
+          TF_ROLE: ${{ steps.tf.outputs.arn }}
+        run: |
+          if [[ "$OUTCOME" == "success" ]]; then
+            echo "FAIL: the app repo became $TF_ROLE"; exit 1
+          fi
+          echo "OK: AWS refused $TF_ROLE to the app repo"
+
+      # Positive test: this repo becomes its own app role
+      - uses: aws-actions/configure-aws-credentials@v6.3.0
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: us-east-1
+
+      - name: Who am I in AWS?
+        run: aws sts get-caller-identity
+
+      - name: Can read the shared registry
+        run: |
+          aws ecr describe-images --registry-id 897021975553 --repository-name investment-app \
+            --query 'imageDetails[].{tag:imageTags[0],digest:imageDigest}' --output table
+
+      # Negative test 2: only Dev may push
+      - name: Push permission matches the environment
+        run: |
+          if aws ecr initiate-layer-upload --registry-id 897021975553 \
+               --repository-name investment-app >/dev/null 2>err.txt; then
+            result=allowed
+          else
+            result=denied
+          fi
+          echo "push: $result"
+          if [[ "$ENV" == dev && "$result" == allowed ]] || [[ "$ENV" != dev && "$result" == denied ]]; then
+            echo "OK: push is $result for $ENV, as designed"
+          else
+            cat err.txt; echo "FAIL: push is $result for $ENV"; exit 1
+          fi
