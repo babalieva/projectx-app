@@ -1,7 +1,7 @@
 # Staging overrides. Account 626777121943, EKS projectx-staging (us-east-1).
 replicaCount: 2
 config:
-  DB_HOST: "set-after-staging-database-exists" # PX-116 step 2 output
+  DB_HOST: "projectx-staging-database.c63ia4coe0zm.us-east-1.rds.amazonaws.com" # PX-116 step 2 output
 # No Karpenter on this cluster: don't pin pods to the "general" NodePool.
 nodeSelector:
   karpenter.sh/nodepool: null

@@ -6,7 +6,7 @@ service:
 # DB_HOST is set after the Dev database exists (PX-116 step 2).
 config:
   TICKER: "AAPL"
-  DB_HOST: "set-after-dev-database-exists"
+  DB_HOST: "projectx-dev-database.c2vwowy4m0eo.us-east-1.rds.amazonaws.com"
   DB_PORT: "5432"
   DB_NAME: "projectx_opening_demo"
   DB_USER: "projectx_opening"
