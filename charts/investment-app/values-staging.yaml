@@ -7,4 +7,4 @@ nodeSelector:
   karpenter.sh/nodepool: null
 image:
   repository: 897021975553.dkr.ecr.us-east-1.amazonaws.com/investment-app # shared ECR in Dev
-  tag: "" # the promotion job writes the same tag Dev runs
+  tag: "77863724120dafa295fea9803c5135a25744fd0d" # the promotion job writes the same tag Dev runs
