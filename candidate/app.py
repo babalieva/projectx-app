@@ -99,7 +99,7 @@ PAGE = """
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{{ ticker }} paper trading</title>
+  <title>{{ ticker }} paper trading · release 2</title>
   <style>
     body { margin: 0; background: #f4f6f8; color: #16202a; font: 18px/1.5 system-ui, sans-serif; }
     main { max-width: 720px; margin: 60px auto; padding: 0 20px; }
